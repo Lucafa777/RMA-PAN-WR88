@@ -1,0 +1,43 @@
+name: Draft release from a finished build
+
+# Collects the downloads of a build that has already passed, without building again.
+# The release stays a draft, visible only to the owner, until someone publishes it.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Number of the finished build (in its address)
+        required: true
+      tag:
+        description: Version, such as v1.1.0
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check that the build passed
+        run: |
+          gh run view "$RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha > run.json
+          test "$(jq -r .conclusion run.json)" = success
+          echo "SHA=$(jq -r .headSha run.json)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: RMA-PAN-WR88-*
+          path: dist
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Create the draft
+        run: |
+          cd dist && ls -l && sha256sum * | tee SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$SHA" --title "RMA PAN-WR88 ${TAG#v}" --notes "Free channel strip for Windows (VST3), macOS (VST3 and AU) and Linux (VST3 and LV2). Beta." *
