@@ -1,0 +1,4 @@
+#!/bin/bash
+# Makes macOS look for new Audio Units now, instead of after a restart.
+killall -9 AudioComponentRegistrar 2>/dev/null
+exit 0

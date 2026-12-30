@@ -1,0 +1,6 @@
+build/
+dist/
+pictures/
+renders/
+__pycache__/
+.DS_Store

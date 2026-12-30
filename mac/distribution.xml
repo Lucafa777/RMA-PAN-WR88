@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>RMA PAN-WR88 @VERSION@</title>
+    <options customize="always" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+    <domains enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions><os-version min="10.13"/></allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="au"/>
+        <line choice="vst3"/>
+    </choices-outline>
+    <choice id="au" title="Audio Unit (AU)" description="For Logic Pro, GarageBand and other hosts that use Audio Units.">
+        <pkg-ref id="com.rma.panwr88.au"/>
+    </choice>
+    <choice id="vst3" title="VST3" description="For Reaper, Cubase, Ableton Live, Studio One and other hosts that use VST3.">
+        <pkg-ref id="com.rma.panwr88.vst3"/>
+    </choice>
+    <pkg-ref id="com.rma.panwr88.au" version="@VERSION@">au.pkg</pkg-ref>
+    <pkg-ref id="com.rma.panwr88.vst3" version="@VERSION@">vst3.pkg</pkg-ref>
+</installer-gui-script>

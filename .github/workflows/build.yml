@@ -1,0 +1,179 @@
+name: Windows, Mac and Linux
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLUGINVAL: https://github.com/Tracktion/pluginval/releases/download/v1.0.4
+  CHECKS: --strictness-level 10 --sample-rates 44100,48000,96000 --block-sizes 64,441,1024
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DRMAPANWR88_PANEL_PICTURE=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test the audio engine
+        run: ctest --test-dir build -C Release --output-on-failure --verbose
+      - name: Compare the panel
+        run: |
+          mkdir pictures
+          "$(find build -name RMAPANWR88Picture.exe | head -1)" pictures/windows.png docs/panel.png
+      - name: pluginval
+        run: |
+          curl -fsSL -o pluginval.zip $PLUGINVAL/pluginval_Windows.zip
+          unzip -q pluginval.zip
+          ./pluginval.exe $CHECKS --validate "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3"
+      - name: Package
+        run: |
+          name=RMA-PAN-WR88_1.0_Windows
+          mkdir -p "dist/$name"
+          cp -r "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3" packaging/Licenses "dist/$name/"
+          cp packaging/README-Windows.txt "dist/$name/README.txt"
+          cd dist && 7z a -bso0 "$name.zip" "$name" && rm -r "$name"
+      - uses: actions/upload-artifact@v6
+        with: { name: RMA-PAN-WR88-Windows, path: dist/*.zip, if-no-files-found: error }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: picture-windows, path: pictures }
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-22.04      # an older system, so that the result runs on more of them
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build xvfb libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype-dev libfontconfig1-dev
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRMAPANWR88_PANEL_PICTURE=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test the audio engine
+        run: ctest --test-dir build --output-on-failure --verbose
+      - name: Compare the panel
+        run: |
+          mkdir pictures
+          xvfb-run -a "$(find build -type f -name RMAPANWR88Picture | head -1)" pictures/linux.png docs/panel.png
+      - name: pluginval
+        run: |
+          curl -fsSL -o pluginval.zip $PLUGINVAL/pluginval_Linux.zip
+          unzip -q pluginval.zip
+          xvfb-run -a ./pluginval $CHECKS --validate "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3"
+      - name: Package
+        run: |
+          name=RMA-PAN-WR88_1.0_Linux
+          mkdir -p "dist/$name"
+          cp -r "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3" "build/RMAPANWR88_artefacts/Release/LV2/RMA PAN-WR88.lv2" packaging/Licenses "dist/$name/"
+          cp packaging/README-Linux.txt "dist/$name/README.txt"
+          find "dist/$name" -name "*.so" -exec strip --strip-unneeded {} +
+          tar -C dist -czf "dist/$name.tar.gz" "$name" && rm -r "dist/$name"
+      - uses: actions/upload-artifact@v6
+        with: { name: RMA-PAN-WR88-Linux, path: dist/*.tar.gz, if-no-files-found: error }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: picture-linux, path: pictures }
+
+  mac:
+    name: Mac, for Intel and Apple silicon
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRMAPANWR88_PANEL_PICTURE=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Package
+        run: bash mac/package.sh build/RMAPANWR88_artefacts/Release dist
+      - name: Collect the test programs
+        run: |
+          mkdir checks
+          cp build/RMAPANWR88Tests "$(find build -type f -perm -u+x -name RMAPANWR88Picture | head -1)" docs/panel.png checks/
+      - uses: actions/upload-artifact@v6
+        with: { name: RMA-PAN-WR88-macOS, path: dist/*.zip, if-no-files-found: error }
+      - uses: actions/upload-artifact@v6
+        with: { name: checks-mac, path: checks, if-no-files-found: error }
+
+  mac-check:
+    name: Mac, install and test (${{ matrix.processor }})
+    needs: mac
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { processor: Apple silicon, runner: macos-latest }
+          - { processor: Intel, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { name: RMA-PAN-WR88-macOS, path: download }
+      - uses: actions/download-artifact@v7
+        with: { name: checks-mac, path: checks }
+      - name: Run the installer
+        run: |
+          uname -m
+          ditto -x -k download/*.zip unpacked
+          sudo installer -verbose -pkg unpacked/*/"RMA PAN-WR88 Installer.pkg" -target /
+          codesign --verify --strict --verbose=2 "/Library/Audio/Plug-Ins/VST3/RMA PAN-WR88.vst3"
+          codesign --verify --strict --verbose=2 "/Library/Audio/Plug-Ins/Components/RMA PAN-WR88.component"
+      - name: Test the audio engine
+        run: |
+          chmod +x checks/RMAPANWR88Tests checks/RMAPANWR88Picture
+          ./checks/RMAPANWR88Tests
+      - name: Compare the panel
+        run: ./checks/RMAPANWR88Picture mac.png checks/panel.png
+      - name: Apple's Audio Unit validation
+        run: |
+          for try in 1 2 3 4 5 6; do   # macOS takes a moment to notice a new Audio Unit
+            auval -a 2>/dev/null | grep -q "aufx Pw88 Rmap" && break
+            killall -9 AudioComponentRegistrar 2>/dev/null || true
+            sleep 5
+          done
+          auval -v aufx Pw88 Rmap
+      - name: pluginval, VST3 and AU
+        run: |
+          curl -fsSL -o pluginval.zip $PLUGINVAL/pluginval_macOS.zip
+          ditto -x -k pluginval.zip .
+          for plugin in "/Library/Audio/Plug-Ins/VST3/RMA PAN-WR88.vst3" "/Library/Audio/Plug-Ins/Components/RMA PAN-WR88.component"; do
+            pluginval.app/Contents/MacOS/pluginval $CHECKS --validate "$plugin"
+          done
+
+  # A tag such as v1.0.0 collects the three downloads in a draft release. It stays private until someone publishes it.
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, mac-check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { pattern: RMA-PAN-WR88-*, path: dist, merge-multiple: true }
+      - run: |
+          cd dist && ls -l && sha256sum * | tee SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "RMA PAN-WR88 ${GITHUB_REF_NAME#v}" --notes "Free channel strip for Windows (VST3), macOS (VST3 and AU) and Linux (VST3 and LV2). Beta." *
+        env:
+          GH_TOKEN: ${{ github.token }}
