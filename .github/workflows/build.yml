@@ -41,7 +41,7 @@ jobs:
       - name: pluginval
         run: |
           curl -fsSL -o pluginval.zip $PLUGINVAL/pluginval_Windows.zip
-          unzip -q pluginval.zip
+          7z x -bso0 pluginval.zip
           ./pluginval.exe $CHECKS --validate "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3"
       - name: Package
         run: |

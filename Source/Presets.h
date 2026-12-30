@@ -2,11 +2,18 @@
 
 #include "Parameters.h"
 
+struct Setting
+{
+    Setting (const char* parameterId, double v) : id (parameterId), value ((float) v) {}
+    const char* id;
+    float value;
+};
+
 struct Preset
 {
     const char* name;
     int group;                                            // index into presetGroups
-    std::vector<std::pair<const char*, float>> values;    // anything not listed goes to its default
+    std::vector<Setting> values;    // anything not listed goes to its default
 };
 
 inline constexpr std::array<const char*, 5> presetGroups { "Start", "Voice", "Guitar, bass and keys", "Drums", "Bus and master" };

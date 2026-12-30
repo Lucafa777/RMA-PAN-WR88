@@ -5,7 +5,7 @@
 const std::vector<Preset>& factoryPresets()
 {
     using namespace id;
-    constexpr float pad = 1, mic = 2;
+    constexpr int pad = 1, mic = 2;
     enum { start, voice, strings, drums, bus };
 
     static const std::vector<Preset> presets {
