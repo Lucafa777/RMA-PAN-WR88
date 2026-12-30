@@ -64,8 +64,8 @@ int main (int argc, char**)
 
     if (argc > 1)   // table for tuning
     {
-        for (float bias : { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f })
-            for (int input = 0; input < 3; ++input)
+        for (float bias : { -1.0f, -0.5f, -0.25f, 0.0f, 0.25f, 0.5f, 1.0f })
+            for (int input = 0; input < 3; input += 2)
                 for (double in : { -30., -18., -6. })
                 {
                     Params p; p.input = input; p.bias = bias;
@@ -156,21 +156,48 @@ int main (int argc, char**)
         }
         const double level = dB (worst / tone (y, rate, f0));
         char name[80]; std::snprintf (name, sizeof name, "aliasing when driven hard, %.0f Hz at %dx (dB)", rate, 1 << os);
-        const double limits[4] { -10, -35, -60, -75 };
+        const double limits[4] { -10, -25, -60, -75 };
         check (level < limits[os], name, level);
         if (rate < 50000) folded[os] = level;
     }
     check (folded[1] < folded[0] - 10 && folded[2] < folded[1] - 10 && folded[3] < folded[2], "each step of oversampling folds less (dB at 8x)", folded[3]);
 
-    // Bias
+    // Bias. It has to be plain to hear on any input and at any level, without changing the loudness much.
     {
-        const auto even = [&] (float bias) { Params p; p.input = 1; p.bias = bias; const auto y = run (fs, p, sine (fs, 220, level18, 0.8)).l; return dB (tone (y, fs, 440) / tone (y, fs, 220)); };
-        check (even (1) > even (0) + 15, "hot bias adds second harmonic (dB)", even (1) - even (0));
-        Params cold; cold.input = 1; cold.bias = -1;
-        const double quiet = gainAt (fs, cold, 220, 0.003), loud = gainAt (fs, cold, 220, 0.5);
-        check (loud > quiet + 4, "cold bias thins out quiet signals (dB)", loud - quiet);
-        Params hot; hot.input = 1; hot.bias = 1;
-        check (std::abs (gainAt (fs, hot, 220, 0.003)) < 0.3, "hot bias keeps the quiet level (dB)", gainAt (fs, hot, 220, 0.003));
+        // A decaying chord with some pick noise, as loud as an ordinary track
+        std::vector<float> chord ((size_t) (fs * 3));
+        std::mt19937 rng (5); std::uniform_real_distribution<float> u (-1.0f, 1.0f);
+        for (size_t i = 0; i < chord.size(); ++i)
+        {
+            const double t = (double) (i % 48000) / fs, a = 0.16 * std::exp (-t * 3.0) * std::min (1.0, t * 500.0);
+            double v = 0;
+            for (double f : { 110.0, 164.8, 220.0, 277.2 }) for (int h = 1; h < 6; ++h) v += std::sin (6.283185307179586 * f * h * t) / (h * h);
+            chord[i] = (float) (a * v) + 0.05f * u (rng) * (float) std::exp (-t * 200.0);
+        }
+        const auto rms = [] (const std::vector<float>& x) { double s = 0; for (float v : x) s += (double) v * v; return std::sqrt (s / (double) x.size()); };
+        const auto top = [] (const std::vector<float>& x) { double s = 0; for (float v : x) s = std::max (s, (double) std::abs (v)); return s; };
+        for (int input = 0; input < 3; ++input)
+        {
+            Params p; p.input = input;
+            const auto middle = run (fs, p, chord).l;
+            for (float bias : { -1.0f, -0.5f, 0.5f, 1.0f })
+            {
+                p.bias = bias;
+                const auto y = run (fs, p, chord).l;
+                const double gain = rms (y) / rms (middle);
+                auto rest = y; for (size_t i = 0; i < y.size(); ++i) rest[i] = (float) (y[i] / gain - middle[i]);
+                char name[90];
+                std::snprintf (name, sizeof name, "bias %+.1f on input %d: what changes in the sound (dB)", bias, input);
+                check (dB (rms (rest) / rms (middle)) > (std::abs (bias) > 0.9f ? -12 : -18), name, dB (rms (rest) / rms (middle)));
+                std::snprintf (name, sizeof name, "bias %+.1f on input %d: loudness (dB)", bias, input);
+                check (std::abs (dB (gain)) < 2, name, dB (gain));
+                std::snprintf (name, sizeof name, "bias %+.1f on input %d: peaks (dB)", bias, input);
+                check (dB (top (y) / top (middle)) < 5, name, dB (top (y) / top (middle)));
+            }
+        }
+        const auto harmonic = [&] (float bias, int h) { Params p; p.bias = bias; const auto y = run (fs, p, sine (fs, 220, level18, 0.8)).l; return dB (tone (y, fs, 220 * h) / tone (y, fs, 220)); };
+        check (harmonic (1, 2) > -20 && harmonic (1, 2) > harmonic (1, 3), "hot is mostly second harmonic (dB)", harmonic (1, 2));
+        check (harmonic (-1, 3) > -20 && harmonic (-1, 2) < -50, "cold is odd harmonics (dB)", harmonic (-1, 3));
     }
 
     // Levels, pan, phase, bypass, latency

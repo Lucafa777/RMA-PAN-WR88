@@ -7,6 +7,7 @@ Free channel strip: VST3 (Windows, macOS, Linux), AU (macOS) and LV2 (Linux). Be
 **Signal path:** phase > preamp (Gain, Line/Pad/Mic, Bias) > 3-band equalizer > 80 Hz low cut > volume > pan.
 
 - The equalizer follows the published curves of a Japanese recording console of the 1980s.
+- **Line, Pad and Mic** set how hard the preamp works, for any instrument: clean, warmer, driven.
 - **Bias** shapes the distortion, from thin and grainy to thick with even harmonics.
 - **Oversampling** Off, 2x, 4x or 8x. Off has no latency.
 - Double-click a control to reset it, right-click it to type a value.

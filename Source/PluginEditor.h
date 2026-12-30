@@ -31,6 +31,8 @@ class Key final : public juce::Button
 public:
     Key() : juce::Button ({}) {}
     void paintButton (juce::Graphics&, bool, bool) override {}
+    void buttonStateChanged() override { if (onLook) onLook(); }     // pressed, released, switched on or off, by anyone
+    std::function<void()> onLook;
 };
 
 /** Asks for a preset name inside the plugin window. */
@@ -93,6 +95,7 @@ private:
     std::array<float, 2> meter { -100.0f, -100.0f };
     std::array<int, 2> lit { 0, 0 };
     int peakHold = 0;
+    juce::uint32 lastTime = 0;
 
     std::unique_ptr<juce::ParameterAttachment> inputAttachment;
     std::vector<std::unique_ptr<juce::ButtonParameterAttachment>> toggles;

@@ -25,8 +25,8 @@ Channel strip grátis: VST3 (Windows, Mac e Linux), AU (Mac) e LV2 (Linux).
 | Pan | Esquerda e direita |
 | Gain | Nível que entra no pré. Quanto mais alto, mais satura |
 | Peak | Acende quando faltam 6 dB para o pré clipar |
-| Line / Pad / Mic | Limpo / mais quente / saturado |
-| Bias | Cold: fino e granulado. Hot: encorpado, com harmônicos pares. No centro, o som da mesa |
+| Line / Pad / Mic | Quanto o pré trabalha: limpo, mais quente ou saturado. Um de cada vez, para qualquer instrumento |
+| Bias | Cold: fino, granulado, falhando quando a nota morre. Hot: encorpado e redondo, com harmônicos pares. No centro, o som da mesa |
 | Equalizer | High em 4, 8 ou 12 kHz; Mid de 400 Hz a 6,3 kHz; Low em 60, 120 ou 240 Hz; ±12 dB |
 | 80 Hz | Corte de graves, 18 dB por oitava |
 | Phase | Inverte a polaridade |

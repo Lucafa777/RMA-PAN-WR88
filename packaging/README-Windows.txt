@@ -1,4 +1,4 @@
-RMA PAN-WR88 1.0 - Free channel strip (VST3, Windows 64-bit) - BETA
+RMA PAN-WR88 1.1 - Free channel strip (VST3, Windows 64-bit) - BETA
 
 INSTALL
 1. Close your DAW and unzip this file.
@@ -14,9 +14,10 @@ Volume       Final level, after the EQ
 Pan          Balance between left and right
 Gain         Level into the preamp. The higher, the more it distorts
 Peak         Lights when the preamp has 6 dB of headroom left
-Line/Pad/Mic Clean / warmer / driven
-Bias         Cold is thin and grainy, hot is thick with even harmonics.
-             The centre is the console
+Line/Pad/Mic How hard the preamp works: clean, warmer, driven. One at a time,
+             for any instrument
+Bias         Cold: thin, grainy, breaking up as notes fade. Hot: thick, round,
+             full of even harmonics. The centre is the console
 Equalizer    High 4, 8 or 12 kHz, Mid 400 Hz to 6.3 kHz, Low 60, 120 or 240 Hz,
              12 dB up or down
 80 Hz        Low cut, 18 dB per octave

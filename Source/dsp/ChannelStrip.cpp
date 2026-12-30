@@ -24,8 +24,7 @@ constexpr float kOutCeiling = 3.162f;           // +10 dBFS
 constexpr std::array<float, 3> kDriveDb { 0.0f, 12.0f, 24.0f };
 
 constexpr double kMaxRate = 400000.0;           // going beyond this costs a lot and changes nothing
-constexpr float  kGap  = 0.045f;                // where Cold bites, relative to the ceiling
-constexpr float  kLean = 0.028f;                // operating point of the preamp with Bias in the centre
+constexpr float  kLean = 0.028f;                // operating point of the preamp
 
 float fromDb (float db) { return std::pow (10.0f, db * 0.05f); }
 
@@ -50,8 +49,26 @@ struct Curve
 };
 const Curve saturate;
 
-/** How much quieter small signals get when the preamp leans by x: the slope of the curve there. */
-float slope (float x) { return std::pow (1.0f + std::pow (std::abs (x), 2.5f), -1.4f); }
+/** Bias turned hot: the wave leans to one side and is pressed against the curve. x is relative to the level of the signal. */
+float hotShape (float x, float push, float offset) { return saturate (push * x + offset) - saturate (offset); }
+
+/** Bias turned cold: the two halves of the wave no longer meet, and what is smaller than the gap falls into it. */
+float coldShape (float x, float gap) { return std::copysign (std::sqrt (x * x + gap * gap) - gap, x); }
+
+/** What a shape does to the loudness of a sine, to make up for it. */
+template <typename Shape>
+float loudness (Shape&& shape)
+{
+    float sum = 0, square = 0;
+    constexpr int n = 64;
+    for (int i = 0; i < n; ++i)
+    {
+        const float y = shape (0.95f * std::sin (2.0f * kPi * ((float) i + 0.5f) / (float) n));
+        sum += y;
+        square += y * y;
+    }
+    return std::sqrt (std::max (1.0e-12f, square / n - (sum / n) * (sum / n))) / (0.95f * 0.70710678f);
+}
 
 float limitOutput (float x)
 {
@@ -168,9 +185,10 @@ void ChannelStrip::Channel::reset()
     for (auto& stage : stages)
         stage.reset();
     align.fill (0.0f);
+    tilt.reset();
     high.reset(); mid.reset(); low.reset(); cut2.reset();
     cut1.reset(); dc.reset(); top.reset(); pre.reset(); post.reset();
-    sag = 0;
+    sag = level = 0;
 }
 
 void ChannelStrip::prepare (double sampleRate, const Params& p)
@@ -222,10 +240,13 @@ void ChannelStrip::configure (int stages)
         c.top.g  = pole (tangent (42000.0));    // just under -1 dB at 20 kHz
         c.pre.g  = pole (lift);
         c.post.g = lift / (1.6 + lift);         // 1.6 times lower, which undoes the lift exactly
+        c.tilt.g = pole (tangent (650.0));
         c.cut1.g = pole (tangent (80.0));
         c.cut2.set (tangent (80.0), 1.0, 1.0, -1.0, -1.0);
     }
-    sagCoeff = 1.0f - std::exp (-1.0f / (0.040f * (float) rate));
+    sagCoeff  = 1.0f - std::exp (-1.0f / (0.040f * (float) rate));
+    levelUp   = 1.0f - std::exp (-1.0f / (0.0004f * (float) rate));
+    levelDown = 1.0f - std::exp (-1.0f / (0.160f * (float) rate));
     clear();
 }
 
@@ -255,12 +276,8 @@ void ChannelStrip::setTargets (const Params& p)
     target[gain]   = (p.phase ? -1.0f : 1.0f) * fromDb (p.gainDb);
     target[drive]  = fromDb (kDriveDb[(size_t) std::clamp (p.input, 0, 2)]) / kPreCeiling;
 
-    // Hot leans the preamp to one side: even harmonics, thicker, and the level is made up for.
-    // Cold starves it: small signals fall into the gap between the two halves and come out thin and grainy.
-    const float bias = std::clamp (p.bias, -1.0f, 1.0f), hot = std::max (bias, 0.0f), cold = std::max (-bias, 0.0f);
-    target[lean]   = kLean + 0.62f * hot;
-    target[makeup] = slope (kLean) / slope (target[lean]);
-    target[starve] = 0.65f * cold;
+    if (std::abs (p.bias - lastBias) > 1.0e-4f)
+        setBias (p.bias);
 
     target[high]   = p.eqIn ? p.highDb * kShelfScale : 0.0f;
     target[mid]    = p.eqIn ? p.midDb  * kBellScale  : 0.0f;
@@ -274,6 +291,27 @@ void ChannelStrip::setTargets (const Params& p)
     target[panL]   = pan > 0 ? std::cos (pan * kPi * 0.5f) : 1.0f;     // unity in the centre
     target[panR]   = pan < 0 ? std::cos (pan * kPi * 0.5f) : 1.0f;
     target[wet]    = p.bypass ? 0.0f : 1.0f;
+}
+
+void ChannelStrip::setBias (float bias)
+{
+    // Both sides follow the level of the signal, so they work the same on a quiet track in Line and a loud one in Mic.
+    lastBias = bias;
+    const float b = std::clamp (bias, -1.0f, 1.0f), hot = std::pow (std::max (b, 0.0f), 1.1f), cold = std::pow (std::max (-b, 0.0f), 1.1f);
+
+    const float press = 0.001f + 2.8f * hot, leaning = 0.85f * hot;
+    target[push]      = press;
+    target[offset]    = leaning;
+    target[hotLevel]  = fromDb (-1.8f * hot) * press / loudness ([&] (float x) { return hotShape (x, press, leaning); });
+
+    const float space = 0.60f * cold;
+    target[gap]       = space;
+    target[coldLevel] = fromDb (1.8f * cold) / loudness ([&] (float x) { return coldShape (x, space); });
+
+    // The few dB in the levels above were set with chords, which gain and lose differently from a sine.
+    // Hot is also rounder and cold leaner, a few dB around the middle.
+    target[lows]  = fromDb (3.0f * hot - 3.5f * cold);
+    target[highs] = fromDb (2.5f * cold - 3.0f * hot);
 }
 
 void ChannelStrip::tick()
@@ -335,12 +373,23 @@ float ChannelStrip::strip (Channel& c, float x)
     x *= value[drive];
     peak = std::max (peak, std::abs (x));
     const float hot = x + 0.6f * (x - c.pre.low (x));
-    const float bias = value[lean] + 0.17f * c.sag;
-    float y = saturate (hot + bias) - saturate (bias);
+    const float point = kLean + 0.17f * c.sag;
+    float y = saturate (hot + point) - saturate (point);
     c.sag += (std::min (std::abs (y), 1.0f) - c.sag) * sagCoeff;
-    y *= value[makeup] * (1.0f - value[starve] * kGap / (std::abs (y) + kGap));
     y -= 0.375f * (y - c.post.low (y));             // exact inverse of the treble lift
     y /= value[drive];
+
+    if (value[push] > 0.0015f || value[gap] > 0.0f || value[lows] != 1.0f)
+    {
+        const float size = std::abs (y);
+        c.level += (size - c.level) * (size > c.level ? levelUp : levelDown);
+        const float scale = c.level + 1.0e-6f;
+        float u = y / scale;
+        if (value[push] > 0.0015f) u = hotShape (u, value[push], value[offset]) * value[hotLevel] / value[push];
+        if (value[gap] > 0.0f)     u = coldShape (u, value[gap]) * value[coldLevel];
+        y = u * scale;
+        y = value[highs] * y + (value[lows] - value[highs]) * c.tilt.low (y);
+    }
 
     y = c.low.process (c.mid.process (c.high.process (y)));
 

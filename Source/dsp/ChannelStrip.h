@@ -80,16 +80,17 @@ private:
         std::array<HalfBand, 3> stages;
         std::array<float, 3> align {};                    // whole-sample delays that round the latency
         Svf high, mid, low, cut2;
-        OnePole cut1, dc, top, pre, post;
-        float sag = 0;
+        OnePole cut1, dc, top, pre, post, tilt;
+        float sag = 0, level = 0;
         std::vector<float> dry;
         void reset();
     };
 
     // Everything that glides. Levels are linear gains, frequencies are logarithms.
-    enum Glide { gain, drive, lean, makeup, starve, high, mid, low, highHz, midHz, lowHz, cut, fader, panL, panR, wet, numGlides };
+    enum Glide { gain, drive, push, offset, hotLevel, gap, coldLevel, lows, highs, high, mid, low, highHz, midHz, lowHz, cut, fader, panL, panR, wet, numGlides };
 
     void setTargets (const Params&);
+    void setBias (float bias);
     void tick();                                          // every kTick input samples
     void updateFilters();
     float strip (Channel&, float x);
@@ -103,7 +104,8 @@ private:
     int numStages = 2, totalLatency = 0, countdown = 0, dryPos = 0;
     float swap = 1.0f, swapStep = 0.0f;                   // fades out and in around a change of oversampling
     bool filtersMoving = true;
-    float tickCoeff = 0.1f, sagCoeff = 0;
+    float tickCoeff = 0.1f, sagCoeff = 0, levelUp = 0, levelDown = 0;
+    float lastBias = -2.0f;
     std::array<float, numGlides> target {}, block {}, value {}, step {};
     std::array<Channel, 2> channels;
     float peak = 0;

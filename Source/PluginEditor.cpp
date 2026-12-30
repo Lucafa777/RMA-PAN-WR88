@@ -147,7 +147,7 @@ const std::array<juce::Rectangle<int>, Skin::numKeys> kKeys {{
 
 struct KnobSetup { const char* parameter; const char* name; const char* tip; };
 const std::array<KnobSetup, Skin::numKnobs> kKnobs {{
-    { id::bias, "Bias", "Cold is thin and grainy, hot is thick with even harmonics. The centre is the console" },
+    { id::bias, "Bias", "Cold: thin, grainy, breaking up as notes fade. Hot: thick, round, full of even harmonics. Centre: the console" },
     { id::highGain, "High", "Treble shelf" }, { id::highFreq, "High freq", "Where the treble shelf starts" },
     { id::midGain, "Mid", "Midrange bell" }, { id::midFreq, "Mid freq", "Centre of the midrange bell" },
     { id::lowGain, "Low", "Bass shelf" }, { id::lowFreq, "Low freq", "Where the bass shelf starts" },
@@ -185,7 +185,7 @@ Panel::Panel (StripProcessor& p) : processor (p)
 
     // Keys
     static constexpr std::array<std::pair<const char*, const char*>, Skin::numKeys> kText {{
-        { "Line", "Clean: the preamp clips at +12 dBFS" }, { "Pad", "Warmer: the preamp clips at 0 dBFS" }, { "Mic", "Driven: the preamp clips at -12 dBFS" },
+        { "Line", "Clean. How hard the preamp works, for any instrument" }, { "Pad", "Warmer. How hard the preamp works, for any instrument" }, { "Mic", "Driven. How hard the preamp works, for any instrument" },
         { "EQ In", "Switches the three bands in or out without losing their settings" }, { "Low Cut", "Removes rumble below 80 Hz, 18 dB per octave" },
         { "Phase", "Inverts the polarity" }, { "Previous preset", "Previous preset" }, { "Next preset", "Next preset" }, { "Save", "Save the current settings as your own preset" } }};
     for (size_t i = 0; i < Skin::numKeys; ++i)
@@ -195,7 +195,8 @@ Panel::Panel (StripProcessor& p) : processor (p)
         key.setTooltip (kText[i].second);
         key.setBounds (kKeys[i]);
         key.setMouseClickGrabsKeyboardFocus (false);
-        key.onStateChange = [this, i] { repaint (Skin::keyPlaces[i]); };
+        key.onLook = [this, i] { repaint (Skin::keyPlaces[i]); };        // the lamp above the key included
+        key.setTriggeredOnMouseDown (i < Skin::previous);                // switches answer on the way down
         addAndMakeVisible (key);
     }
     for (int i = 0; i < 3; ++i)
@@ -248,7 +249,7 @@ Panel::Panel (StripProcessor& p) : processor (p)
 
     setSize (Skin::kWidth, Skin::kHeight);
     timerCallback();
-    startTimerHz (30);
+    startTimerHz (60);
 }
 
 Panel::~Panel()
@@ -318,18 +319,21 @@ void Panel::finishTyping (bool apply)
 
 void Panel::timerCallback()
 {
+    const auto now = juce::Time::getMillisecondCounter();
+    const float fall = juce::jlimit (0.0f, 10.0f, (float) (now - lastTime) * 0.08f);       // up at once, down 80 dB per second
+    lastTime = now;
     for (size_t side = 0; side < 2; ++side)
     {
         const float level = juce::Decibels::gainToDecibels (processor.outputPeak[side].exchange (0.0f), -100.0f);
-        meter[side] = juce::jmax (level, meter[side] - 0.8f);                 // falls 24 dB per second
-        const int now = (int) std::count_if (Skin::kMeterLevels.begin(), Skin::kMeterLevels.end(), [&] (int step) { return meter[side] >= (float) step - 0.05f; });
-        for (int i = juce::jmin (now, lit[side]); i < juce::jmax (now, lit[side]); ++i)
+        meter[side] = juce::jmax (level, meter[side] - fall);
+        const int count = (int) std::count_if (Skin::kMeterLevels.begin(), Skin::kMeterLevels.end(), [&] (int step) { return meter[side] >= (float) step - 0.05f; });
+        for (int i = juce::jmin (count, lit[side]); i < juce::jmax (count, lit[side]); ++i)
             repaint (Skin::lampArea (Skin::meterPlace (Skin::kMeterLamps - 1 - i, (int) side)));
-        lit[side] = now;
+        lit[side] = count;
     }
 
     const bool was = peakHold > 0;
-    peakHold = processor.takePreampPeak() >= 0.5f ? 5 : juce::jmax (0, peakHold - 1);     // 6 dB below clipping
+    peakHold = processor.takePreampPeak() >= 0.5f ? 10 : juce::jmax (0, peakHold - 1);     // 6 dB below clipping
     if (was != (peakHold > 0))
         repaint (Skin::lampArea (Skin::peakPlace));
 
@@ -406,7 +410,7 @@ void Panel::paint (juce::Graphics& g)
             skin.drawKnob (g, k, knobs[i]->angle());
 
     for (size_t i = 0; i < Skin::numKeys; ++i)
-        if ((keys[i].getToggleState() || keys[i].isDown()) && g.clipRegionIntersects (Skin::keyPlaces[i]))
+        if ((i < Skin::previous ? keys[i].getToggleState() : keys[i].isDown()) && g.clipRegionIntersects (Skin::keyPlaces[i]))
             skin.drawKeyLit (g, (Skin::Key) i);
 
     for (int side = 0; side < 2; ++side)
@@ -419,6 +423,8 @@ void Panel::paint (juce::Graphics& g)
     // The positions of the switches, with the chosen one highlighted
     const auto stops = [&] (Skin::Knob k, const juce::StringArray& names, float degrees)
     {
+        if (! g.clipRegionIntersects (Skin::knobArea (k).expanded (16, 12)))
+            return;
         const auto& place = Skin::knobPlaces[(size_t) k];
         const int chosen = juce::roundToInt (knobs[(size_t) k]->getValue());
         for (int i = 0; i < names.size(); ++i)

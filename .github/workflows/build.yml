@@ -45,7 +45,7 @@ jobs:
           ./pluginval.exe $CHECKS --validate "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3"
       - name: Package
         run: |
-          name=RMA-PAN-WR88_1.0_Windows
+          name=RMA-PAN-WR88_1.1_Windows
           mkdir -p "dist/$name"
           cp -r "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3" packaging/Licenses "dist/$name/"
           cp packaging/README-Windows.txt "dist/$name/README.txt"
@@ -83,7 +83,7 @@ jobs:
           xvfb-run -a ./pluginval $CHECKS --validate "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3"
       - name: Package
         run: |
-          name=RMA-PAN-WR88_1.0_Linux
+          name=RMA-PAN-WR88_1.1_Linux
           mkdir -p "dist/$name"
           cp -r "build/RMAPANWR88_artefacts/Release/VST3/RMA PAN-WR88.vst3" "build/RMAPANWR88_artefacts/Release/LV2/RMA PAN-WR88.lv2" packaging/Licenses "dist/$name/"
           cp packaging/README-Linux.txt "dist/$name/README.txt"

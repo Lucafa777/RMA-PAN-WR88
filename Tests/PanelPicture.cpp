@@ -4,6 +4,47 @@
 #include "../Source/Presets.h"
 #include <iostream>
 
+/** Works the controls while the panel redraws only the areas it asked for, as in a real window, and then compares
+    with a complete redraw. Finds lamps and caps that stay behind because nobody asked for their area. */
+static bool repaintsEverything (StripProcessor& processor)
+{
+    std::unique_ptr<juce::AudioProcessorEditor> window (processor.createEditor()), fresh;
+    auto* panel = window->getChildComponent (0);
+    panel->setBufferedToImage (true);
+    const auto draw = [] (juce::Component& c) { return c.createComponentSnapshot (c.getLocalBounds(), true, 1.0f).convertedToFormat (juce::Image::RGB); };
+    const auto wait = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (40); };
+    wait();
+    draw (*window);
+
+    bool ok = true;
+    const auto state = processor.state.copyState();
+    for (const auto& [id, value] : { std::pair { id::input, 0.5f }, std::pair { id::input, 1.0f }, std::pair { id::input, 0.0f }, std::pair { id::eqIn, 0.0f }, std::pair { id::lowCut, 0.0f },
+                                     std::pair { id::phase, 1.0f }, std::pair { id::fader, 0.3f }, std::pair { id::pan, 0.9f }, std::pair { id::gain, 0.9f }, std::pair { id::bias, 0.1f },
+                                     std::pair { id::highFreq, 1.0f }, std::pair { id::midFreq, 0.8f }, std::pair { id::lowFreq, 0.0f }, std::pair { id::oversampling, 1.0f } })
+    {
+        processor.state.getParameter (id)->setValueNotifyingHost (value);
+        wait();
+        const auto seen = draw (*window);
+        fresh.reset (processor.createEditor());
+        const auto wanted = draw (*fresh);
+        fresh.reset();
+        int wrong = 0;
+        for (int y = 0; y < seen.getHeight(); ++y)
+            for (int x = 0; x < seen.getWidth(); ++x)
+                wrong += std::abs (seen.getPixelAt (x, y).getPerceivedBrightness() - wanted.getPixelAt (x, y).getPerceivedBrightness()) > 0.12f ? 1 : 0;
+        if (wrong > 12)
+        {
+            ok = false;
+            std::cout << "FAIL  " << id << " leaves " << wrong << " old pixels on the panel" << std::endl;
+        }
+    }
+    processor.state.replaceState (state);
+    wait();
+    if (ok)
+        std::cout << "PASS  every control repaints all of its area" << std::endl;
+    return ok;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -18,6 +59,9 @@ int main (int argc, char** argv)
         if (juce::String (factoryPresets()[i].name) == "Austin Lead")
             processor.loadPreset ((int) i);
     processor.state.state.setProperty ("scale", 1.0, nullptr);
+
+    if (! repaintsEverything (processor))
+        return 1;
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     for (int i = 0; i < 60; ++i)
