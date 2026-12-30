@@ -97,14 +97,14 @@ jobs:
 
   mac:
     name: Mac, for Intel and Apple silicon
-    runs-on: macos-latest
+    runs-on: macos-15-intel      # builds for both processors, has more memory and a shorter queue
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRMAPANWR88_PANEL_PICTURE=ON
       - name: Build
-        run: cmake --build build --parallel 3     # without a number it starts everything at once and runs out of memory
+        run: cmake --build build --parallel 4     # without a number it starts everything at once and runs out of memory
       - name: Package
         run: bash mac/package.sh build/RMAPANWR88_artefacts/Release dist
       - name: Collect the test programs
